@@ -61,7 +61,7 @@ Before writing any flow code, read these reference files from this skill:
    - `inbound-call.md` — IVR with menus and queue transfers
    - `inbound-email.md` — auto-reply and queue transfer
    - `inbound-message.md` — SMS auto-reply and queue transfer
-   - `workflow.md` — callback workflow
+   - `workflow.md` — workflow with input and output variables, a decision and UpdateData
 
 ### 3. Write the flow file
 
@@ -70,7 +70,7 @@ Write a TypeScript file in the user's project that exports a `buildFlow` functio
 ```typescript
 import type { ArchitectScripting } from "purecloud-flow-scripting-api-sdk-javascript";
 
-export async function buildFlow(scripting: ArchitectScripting): Promise<void> {
+export async function buildFlow(scripting: ArchitectScripting) {
     const { archFactoryFlows, archFactoryActions } = scripting.factories;
 
     const flow = await archFactoryFlows.createFlowInboundCallAsync(
@@ -80,23 +80,29 @@ export async function buildFlow(scripting: ArchitectScripting): Promise<void> {
 
     // Build the flow...
 
-    await flow.checkInAsync();
+    return await flow.checkInAsync();
 }
 ```
 
 **Rules:**
 - The function receives the SDK as a parameter — never `require()` the SDK in the flow file
 - Only use `import type` from the SDK (stripped at runtime)
-- Always call `flow.checkInAsync()` at the end to save the flow
+- Always end with `return await flow.checkInAsync()` (or `publishAsync()`) to save the flow and hand it back to the deploy runner. Some errors appear only at publish (see "Publish-only errors" in `references/gotchas.md`), so publish a new flow at least once before calling it done
 - Use the exact patterns from the reference docs — the SDK is quirky
 
 ### 4. Typecheck
 
-Run the TypeScript compiler against the flow file directly (the user's project may not have a `tsconfig.json`):
+Run the TypeScript compiler against the flow file directly, so the check does not depend on the user's `tsconfig.json` (the project may not have one). `-p typescript` makes npx run the real compiler even when the project has no `typescript` dependency (a bare `npx tsc` would fetch the unrelated `tsc` package instead):
 
 ```bash
-npx tsc --noEmit --strict --moduleResolution bundler --module ES2022 --target ES2022 --allowImportingTsExtensions --skipLibCheck path/to/flow.ts
+npx -p typescript tsc --ignoreConfig --noEmit --strict --moduleResolution bundler --module ES2022 --target ES2022 --allowImportingTsExtensions --skipLibCheck path/to/flow.ts
 ```
+
+`--ignoreConfig` depends on the TypeScript version, and neither form works on both sides of 6.0:
+- **TypeScript 6.0 and later** need it whenever the project has a `tsconfig.json`. Without it `tsc` stops with `TS5112: tsconfig.json is present but will not be loaded if files are specified on commandline`.
+- **TypeScript 5.x and earlier** reject it with `TS5023: Unknown compiler option '--ignoreConfig'`. If you see that error, run the same command without the flag.
+
+Neither error says anything about the flow code — adjust the flag and re-run.
 
 `--skipLibCheck` is required because the SDK's own `types.d.ts` has internal errors (duplicate identifiers, missing type references). Without it, `tsc` fails on the SDK — not on your flow code.
 

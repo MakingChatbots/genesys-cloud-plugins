@@ -13,20 +13,18 @@ export async function buildFlow(scripting: ArchitectScripting) {
         "Simple email handling flow",
     );
 
+    // "Initial State" (ArchState) is auto-created as the startup object
     const initialState = flow.startUpObject;
-    const sequence = initialState.outputSequence;
 
-    // Send auto-reply
-    const autoReply = archFactoryActions.addActionSendAutoReply(sequence);
-    autoReply.setFromAddressByLiteralString("noreply@example.com");
-    autoReply.setSubjectByLiteralString("We received your email");
-    autoReply.setBodyByLiteralString(
-        "Thank you for your email. We have received it and will respond shortly.",
+    // Send auto-reply. It answers the inbound email, so there is no subject to set.
+    const autoReply = archFactoryActions.addActionSendAutoReply(initialState, "Auto Reply");
+    autoReply.messageBody.setExpression(
+        '"Thank you for your email. We have received it and will respond shortly."',
     );
 
     // Transfer to email queue
-    const transfer = archFactoryActions.addActionTransferToAcd(sequence);
-    await transfer.setQueueByName("Email Support Queue");
+    const transfer = archFactoryActions.addActionTransferToAcd(initialState, "Transfer to Queue");
+    await transfer.setLiteralByQueueNameAsync("Email Support Queue");
 
     return await flow.checkInAsync();
 }

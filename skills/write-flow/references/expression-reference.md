@@ -1,6 +1,6 @@
 # Architect Expression Language
 
-Expressions are string values passed to SDK methods like `setExpression()`, `variableValue`, `numberExpression`, etc. They use Genesys Cloud's own expression syntax — not TypeScript.
+Expressions are string values passed to SDK methods like `setExpression()`, `addUpdateDataStatement()`, and the `...Expression` parameters of the action factory methods. They use Genesys Cloud's own expression syntax — not TypeScript.
 
 ## Syntax Rules
 
@@ -95,13 +95,18 @@ Architect auto-converts between compatible types. Assigning `3+4` (Integer) to a
 |---|---|
 | `Append(s1, s2, ...)` | Concatenate (preferred over `+`, handles NOT_SET) |
 | `Substring(str, start, length)` | Extract substring |
-| `IndexOf(str, search)` | Find position (0-based, -1 if not found) |
+| `FindString(str, search)` | Find position (0-based, -1 if not found); `FindString(str, search, true)` ignores case |
+| `Left(str, n)` / `Right(str, n)` | First / last `n` characters |
 | `Contains(str, search)` | Check if substring exists → Boolean |
 | `Replace(str, find, replaceWith)` | Replace all occurrences |
-| `ToUpper(str)` | Uppercase |
-| `ToLower(str)` | Lowercase |
+| `Upper(str)` | Uppercase |
+| `Lower(str)` | Lowercase |
 | `Trim(str)` | Remove leading/trailing whitespace |
 | `Length(str)` | String length |
+
+These functions do not exist in Architect, so never write them: `IndexOf` (use `FindString`), `ToUpper` / `ToLower` (use `Upper` / `Lower`), `StartsWith` (use `Left(str, Length(prefix)) == prefix` or `FindString(str, prefix) == 0`), and `IsMatchRegExp` or any other regular expression function (Architect has none).
+
+Every function in the table except `Append` fails at runtime when a string argument is NOT_SET. Guard values that may be unset: `If(IsSet(Flow.Name), Upper(Flow.Name), "")`. `If` evaluates only the branch it takes, so the guarded call never runs on NOT_SET.
 
 ### DateTime
 
@@ -124,10 +129,10 @@ Architect auto-converts between compatible types. Assigning `3+4` (Integer) to a
 | `ToDecimal(value)` | Convert to decimal |
 | `ToDateTime(str)` | Parse string to DateTime |
 | `ToDuration(value)` | Convert to duration |
-| `ToPhoneNumber(str)` | Convert to PhoneNumber (enables `.dialingCode`) |
+| `ToPhoneNumber(str)` | Convert to PhoneNumber (enables `.dialingCode`, `.e164`). One argument only. Fails on a NOT_SET string, and fails on text it cannot parse even inside `IsSet(...)`. A national-format number with no country code gives a NOT_SET `.e164` |
 | `ToJson(value)` | Convert singleton to JSON |
 | `JsonParse(str)` | Parse JSON string (strict: double quotes required) |
-| `ToBoolean(value)` | Convert to boolean |
+| `ToBool(value)` | Convert a string or number to boolean (there is no `ToBoolean`) |
 
 ### Logic
 
@@ -216,7 +221,7 @@ Expressions are strings inside strings. The outer quotes are TypeScript, the inn
 response.messageBody.setExpression('"Hello!"');
 
 // Variable reference — no inner quotes needed
-setVar.variableValue = "Flow.customerName";
+update.addUpdateDataStatement(flow.dataTypes.string, "Flow.Greeting", "Flow.CustomerName");
 
 // Function call with string argument
 response.messageBody.setExpression('Append("Hello ", Flow.Name, "!")');

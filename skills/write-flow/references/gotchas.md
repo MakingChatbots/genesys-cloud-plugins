@@ -2,12 +2,12 @@
 
 ## Default objects
 
-Each flow type auto-creates different startup objects:
-- `createFlowInboundCallAsync` — "Main Menu" + a default reusable task
+Each flow type starts with different objects:
+- `createFlowInboundCallAsync` — nothing. There is no menu or task, and `flow.startUpObject` is `null` until you pass `true` as the last argument of `archFactoryMenus.addMenu(...)` or `archFactoryTasks.addTask(...)`.
 - `createFlowDigitalBotAsync` — "Initial Greeting" (`ArchStateBot`) as the starting state
 - `createFlowInboundShortMessageAsync` — "Initial State" (`ArchState`) as the starting state
 
-Adding your own with the same names causes "Another menu/task has the same name" validation errors. Use unique names.
+Use the state that is already there (`flow.startUpObject`) instead of adding another with the same name: a duplicate name fails validation with "Another menu/task has the same name".
 
 ## Communication expressions in digital bot flows
 
@@ -62,11 +62,25 @@ actionFactory.addActionCommunicate(freeTextPath, "Answer", '"Here is the answer.
 1. Pass `nluCreationData` as the 6th parameter to `createFlowDigitalBotAsync`
 2. Use `flow.botFlowSettings.getIntentSettingsByIntentName()` to get intent settings
 3. Call `intentSettings.associateWithTask(task)` to wire intents to reusable tasks
-4. Set `intentSettings.confirmation.setExpression()` for confirmation prompts
+4. Set `intentSettings.confirmation.setExpression()` on **every** intent (see "Publish-only errors" below)
 
 When the DigitalMenu receives free-text input, the Dialog Engine checks trained intents before falling through to NoMatch. See the NLU section in `examples/digital-bot-flow.md`.
 
 In bot flows (`createFlowBotAsync`), where `AskForIntent` is valid, the deployed action carries one output path per associated intent (keyed by the intent id, labelled with the intent name) plus `__NO_INTENT__`, `__KNOWLEDGE__` and `__MAX_NO_INPUTS__`. `flow_ir` resolves those as ordinary edges and lists the intents in the node's `description`, so a session can verify that each intent reached its task by reading the IR back. In execution data the action appears as `actionAskForIntent`, and its `outputPathId` is the intent id that matched, so `flow_execution_data`'s `takenBranch` names the intent by label.
+
+## Publish-only errors
+
+`checkInAsync()` saves and validates, but some errors appear only when the flow is published. A flow can check in with "No validation issues" and still fail `publishAsync()` with `ARCHITECT_FLOW_CANNOT_PUBLISH_VALIDATION_FAILED`.
+
+The one seen so far: a bot or digital bot flow with an NLU intent that has no confirmation prompt fails with "Invalid setting: Intent Confirmation, Function: null, Setting Item Index: 0". Set one on every intent in `nluCreationData`, whether or not the intent is associated with a task:
+
+```typescript
+flow.botFlowSettings
+    .getIntentSettingsByIntentName("CheckBalance")
+    ?.confirmation.setExpression('"You want to check your balance, is that correct?"');
+```
+
+To be sure a flow is publishable, deploy it with `publishAsync()` at least once.
 
 ## Output path enable/disable
 
@@ -86,9 +100,27 @@ In digital bot flows, prefer `DigitalMenu` with Yes/No choices over `AskForBoole
 
 ## Action containers: pass the object, not outputSequence
 
-For chat, message, and email flows, pass the state or task object directly to action factory methods — not `state.outputSequence`. The `outputSequence` property exists at runtime but is rejected as an invalid action container:
+Pass the state, task or action output directly to action factory methods. `outputSequence` is not a property of any SDK object: it is absent from the typings (so it fails the typecheck) and from the runtime bundle.
 - Correct: `archFactoryActions.addActionSendResponse(initialState)`
 - Wrong: `archFactoryActions.addActionSendResponse(initialState.outputSequence)`
+
+## Names that do not exist
+
+These look plausible but are in neither the typings nor the runtime. Use the replacement:
+
+| Does not exist | Use instead |
+|----------------|-------------|
+| `flow.addVariableString/Integer/Boolean(name)` | `flow.addVariable("Flow.Name", flow.dataTypes.string, "description")` |
+| `variable.setDefaultValueAsString/Integer/Boolean(v)` | `(variable as ArchVariableString).initialValue.setLiteralString(v)` / `(variable as ArchVariableInteger).initialValue.setLiteralInt(v)` / `(variable as ArchVariableBoolean).initialValue.setLiteralTrue()`: `addVariable` returns `ArchBaseVariable`, which has no `initialValue` |
+| `addActionSetVariable` | `addActionUpdateData(container, name).addUpdateDataStatement(type, "Flow.Name", expression)` |
+| `addActionGetInput` | `addActionCollectInput(container, name, promptText, variable)` |
+| `loop.loopCount = 3`, `loop.loopSequence` | `addActionLoop(container, name, "Flow.Index", "3")`, body in `loop.outputLoop` |
+| `play.setTextToSpeak(text)` | third argument of `addActionPlayAudio`, or `play.audio.setDefaultCaseLiteralTTS(text)` |
+| `transfer.setQueueByName(name)` | `await transfer.setLiteralByQueueNameAsync(name)` |
+| `transfer.numberExpression = ...` | `transfer.targetNumber.setLiteralString("+15551234567")` |
+| `menu.setMenuPromptByText(text)`, `menu.addMenuChoice(...)` | third argument of `addMenu`, and `archFactoryMenus.addMenuTransferToAcd` / `addMenuTask` / … |
+| `reply.setFromAddressByLiteralString`, `setSubjectByLiteralString`, `setBodyByLiteralString` | `reply.from.setExpression(...)`, `reply.messageBody.setExpression(...)`; an auto reply has no subject setting |
+| `callback.setQueueByName`, `callback.callbackNumberExpression` | `await callback.queue.setLiteralByQueueNameAsync(name)`, `callback.callbackNumber.setExpression(...)` |
 
 ## SendResponse API
 
@@ -99,6 +131,10 @@ The type definitions declare `setResponseBodyByLiteralString` but it does not ex
 ## JumpToTask not available in inbound message flows
 
 `addActionJumpToTask` (`TransferTaskAction`) cannot be used in `inboundshortmessage` flows. Add actions directly to the initial state instead of routing through reusable tasks.
+
+## CreateCallback not available in workflows
+
+`addActionCreateCallback` throws in `workflow` flows: "'CreateCallbackAction' cannot be used in flows of type 'workflow'". It works in inbound call flows.
 
 ## Flow naming on re-runs
 
@@ -113,7 +149,7 @@ When using `entityTypeBindings` in NLU creation data, the slot name (`entityName
 
 ## ArchValueInteger uses `setLiteralInt`, not `setLiteralInteger`
 
-The method for setting an integer literal is `setLiteralInt(n)`, not `setLiteralInteger(n)`. Similarly, `setDefaultValueAsInteger(n)` exists on flow variables but not on `ArchValueInteger`.
+The method for setting an integer literal is `setLiteralInt(n)`, not `setLiteralInteger(n)`. This is also how to set an integer variable's initial value: `(variable as ArchVariableInteger).initialValue.setLiteralInt(n)`. `setDefaultValueAsInteger` does not exist.
 
 ## No-match apology "Sorry." prefix
 

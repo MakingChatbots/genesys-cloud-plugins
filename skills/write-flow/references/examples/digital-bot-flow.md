@@ -260,6 +260,10 @@ export async function buildFlow(scripting: ArchitectScripting) {
     const provideNumberIntent =
         flow.botFlowSettings.getIntentSettingsByIntentName("ProvideNumber");
     if (provideNumberIntent) {
+        // Required: without a confirmation prompt, publishing fails
+        provideNumberIntent.confirmation.setExpression(
+            '"You want to give a number, is that correct?"',
+        );
         provideNumberIntent.associateWithTask(processNumberTask);
     }
 
