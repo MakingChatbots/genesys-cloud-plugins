@@ -13,17 +13,18 @@ export async function buildFlow(scripting: ArchitectScripting) {
         "Simple SMS auto-reply and queue routing",
     );
 
+    // "Initial State" (ArchState) is auto-created as the startup object
     const initialState = flow.startUpObject;
 
     // Send auto-reply message
-    const reply = archFactoryActions.addActionSendResponse(initialState);
+    const reply = archFactoryActions.addActionSendResponse(initialState, "Auto Reply");
     reply.messageBody.setExpression(
         '"Thank you for your message. An agent will respond to you shortly."',
     );
 
     // Transfer to messaging queue
-    const transfer = archFactoryActions.addActionTransferToAcd(initialState);
-    await transfer.setQueueByName("SMS Support Queue");
+    const transfer = archFactoryActions.addActionTransferToAcd(initialState, "Transfer to Queue");
+    await transfer.setLiteralByQueueNameAsync("SMS Support Queue");
 
     return await flow.checkInAsync();
 }

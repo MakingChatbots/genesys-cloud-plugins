@@ -42,6 +42,18 @@ export async function buildFlow(scripting: ArchitectScripting) {
         nluCreationData,
     );
 
+    // Every intent needs a confirmation prompt. Without one the flow saves and
+    // validates, then publishing fails with "Invalid setting: Intent Confirmation".
+    const confirmations: Record<string, string> = {
+        CheckBalance: '"You want to check your balance, is that correct?"',
+        MakePayment: '"You want to make a payment, is that correct?"',
+    };
+    for (const [intent, prompt] of Object.entries(confirmations)) {
+        flow.botFlowSettings
+            .getIntentSettingsByIntentName(intent)
+            ?.confirmation.setExpression(prompt);
+    }
+
     const initialState = flow.startUpObject;
 
     // Greet the user — bot flows use Communicate with plain string expressions
@@ -140,5 +152,5 @@ Key differences from Digital Bot Flows:
 - **`createFlowBotAsync`** — creates a bot flow with NLU support via Genesys Dialog Engine
 - **`AskForIntent`** — lets the Dialog Engine match user input to configured intents (vs `DigitalMenu` with explicit choices)
 - **`AskForSlot`** — prompts for and extracts slot values using NLU entity recognition
-- **`botFlowSettings.getIntentSettingsByIntentName()`** — configures confirmation prompts and associates intents with reusable tasks
+- **`botFlowSettings.getIntentSettingsByIntentName()`** — sets each intent's confirmation prompt (required: publishing fails without one) and can associate intents with reusable tasks
 - **`settingsPrompts`** — bot flows have prompt settings (not available on digital bot flows)

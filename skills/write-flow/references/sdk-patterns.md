@@ -61,42 +61,100 @@ Every flow has a `startUpObject` where execution begins:
 const initialState = flow.startUpObject;
 ```
 
-Actions are added by passing the state or task object directly to action factory methods. For voice flows (inbound call), you can also use `outputSequence` on menu choices. See gotchas for details on which container types are accepted.
+Actions are added by passing a container — a state, a task, or an action output such as `decision.outputYes` — as the first argument of an action factory method. There is no `outputSequence` property in the typings; see gotchas.
+
+The type of `startUpObject` depends on the flow type:
+
+| Flow type | `startUpObject` |
+|-----------|-----------------|
+| Inbound email, inbound message, inbound chat, workflow | `ArchState` ("Initial State") |
+| Bot, digital bot | the bot's starting state ("Initial Greeting") |
+| Inbound call | `ArchTask \| ArchMenu \| null`. It is `null` when the flow is created: no menu or task exists. Set it by passing `true` as the last argument of `archFactoryMenus.addMenu(...)` or `archFactoryTasks.addTask(...)` |
 
 ## Variables
 
+Create variables with `flow.addVariable(name, dataType, description)`. The name includes its scope prefix (`Flow.`), and the data type comes from `flow.dataTypes`.
+
 ```typescript
-const nameVar = flow.addVariableString("customerName");
-nameVar.setDefaultValueAsString("Guest");
+import type {
+    ArchVariableBoolean,
+    ArchVariableInteger,
+    ArchVariableString,
+} from "purecloud-flow-scripting-api-sdk-javascript";
 
-const countVar = flow.addVariableInteger("attemptCount");
-countVar.setDefaultValueAsInteger(0);
+const nameVar = flow.addVariable(
+    "Flow.CustomerName",
+    flow.dataTypes.string,
+    "Name of the customer",
+) as ArchVariableString;
+nameVar.initialValue.setLiteralString("Guest");
 
-const isVIPVar = flow.addVariableBoolean("isVIP");
-isVIPVar.setDefaultValueAsBoolean(false);
+const countVar = flow.addVariable(
+    "Flow.AttemptCount",
+    flow.dataTypes.integer,
+) as ArchVariableInteger;
+countVar.initialValue.setLiteralInt(0);
+
+const isVipVar = flow.addVariable(
+    "Flow.IsVip",
+    flow.dataTypes.boolean,
+) as ArchVariableBoolean;
+isVipVar.initialValue.setLiteralFalse();
 ```
 
-Common built-in variables: `Call.Ani` (caller's phone), `Call.Dnis` (dialed number).
+- `addVariable` is typed as returning `ArchBaseVariable`, which has no `initialValue`. Cast to the concrete class (`ArchVariableString`, `ArchVariableInteger`, `ArchVariableBoolean`, …) to set one. To remove an initial value again, call `initialValue.setNoValue()`.
+- There are no per-type helpers: `addVariableString`, `addVariableInteger`, `addVariableBoolean` and `setDefaultValueAs*` do not exist.
+- Set a variable's value during the flow with an `UpdateData` action (see the action reference). There is no `SetVariable` action.
+
+### Flow inputs and outputs
+
+```typescript
+nameVar.isInput = true;   // the caller of this flow passes the value in
+
+const outcomeVar = flow.addVariable("Flow.Outcome", flow.dataTypes.string);
+outcomeVar.isOutput = true; // returned to the caller when the flow exits
+```
+
+An input variable's initial value must be a literal: `initialValue.setExpression(...)` throws "cannot be an expression" on an input variable. Use `setLiteralString` / `setLiteralInt` / `setLiteralTrue` / `setLiteralFalse`.
+
+Common built-in variables: `Call.Ani` (caller's phone), `Call.CalledAddress` (dialed number). These exist only in call flows.
 
 ## Menus (IVR / DTMF)
+
+Menus exist only in call flows. A menu is created with `archFactoryMenus.addMenu`, and each DTMF choice is its own menu object created by an `addMenu*` factory method with the menu as its parent. The audio parameters take plain text, which the SDK wraps in `ToAudioTTS()`.
 
 ```typescript
 const { archFactoryMenus } = scripting.factories;
 
-const menu = archFactoryMenus.addMenu(flow, "Main Menu");
-menu.setMenuPromptByText("Press 1 for Sales, 2 for Support");
+// Last argument `true` makes this menu the flow's starting object
+const menu = archFactoryMenus.addMenu(
+    flow,
+    "Top Menu",
+    "Press 1 for Sales, or 2 for Support.",
+    true,
+);
 
-const choice1 = menu.addMenuChoice("1", "Sales");
-const choice2 = menu.addMenuChoice("2", "Support");
+// Choice that transfers straight to a queue
+const sales = archFactoryMenus.addMenuTransferToAcd(
+    menu,
+    "Sales",
+    1,
+    "Transferring you to Sales.",
+);
+await sales.actionTransferToAcd.targetQueue.setLiteralByQueueNameAsync("Sales Queue");
 
-// Add actions to each choice's sequence
-const transfer = archFactoryActions.addActionTransferToAcd(choice1.outputSequence);
-await transfer.setQueueByName("Sales Queue");
+// Choice that runs a task, for anything more than a single transfer
+const support = archFactoryMenus.addMenuTask(menu, "Support", 2);
+const supportTask = support.actionTask.task;
+archFactoryActions.addActionPlayAudio(supportTask, "Support Hours", "Support is open nine to five.");
+archFactoryActions.addActionJumpToMenu(supportTask, "Back to Menu", menu);
 
-// Jump to menu from initial state
-const jumpToMenu = archFactoryActions.addActionJumpToMenu(sequence);
-jumpToMenu.targetMenu = menu;
+archFactoryMenus.addMenuDisconnect(menu, "Goodbye", 9);
 ```
+
+Other choice types follow the same shape: `addMenuTransferToNumber`, `addMenuTransferToUser`, `addMenuTransferToFlow`, `addMenuSubMenu`, `addMenuJumpToMenu`, `addMenuJumpToTask`, `addMenuRepeatMenu`, `addMenuPreviousMenu`.
+
+There is no `menu.addMenuChoice(...)`, `menu.setMenuPromptByText(...)` or `choice.outputSequence`. To change a menu's prompt after creating it, use `menu.audio.setDefaultCaseLiteralTTS("...")`.
 
 ## States (Reusable Segments)
 
@@ -104,12 +162,13 @@ jumpToMenu.targetMenu = menu;
 const { archFactoryStates } = scripting.factories;
 
 const state = archFactoryStates.addState(flow, "MyState");
-// Add actions to state.outputSequence...
+// Add actions by passing `state` as the container
 
-// Jump to state from elsewhere
-const changeState = archFactoryActions.addActionChangeState(someSequence);
-changeState.targetState = state;
+// Jump to the state from another state (or from an action output inside one)
+archFactoryActions.addActionChangeState(flow.startUpObject, "Go to MyState", state);
 ```
+
+States exist in flows that extend `ArchBaseFlowWorkflow` (email, message, workflow, bot flows) — not in call flows.
 
 ## Reusable Tasks
 
@@ -117,10 +176,10 @@ changeState.targetState = state;
 const { archFactoryTasks } = scripting.factories;
 
 const task = archFactoryTasks.addTask(flow, "My Task");
-// Add actions to task.outputSequence...
+// Add actions by passing `task` as the container
 
 // Jump to task from elsewhere
-const jumpToTask = archFactoryActions.addActionJumpToTask(someContainer, "jump", task);
+archFactoryActions.addActionJumpToTask(someContainer, "jump", task);
 ```
 
 For circular references (task A → task B → task A), create all tasks as empty shells first, then populate them with actions.
@@ -158,7 +217,9 @@ Always `await` these:
 - Flow creation (`createFlow*Async`)
 - Flow save (`checkInAsync`)
 - Flow publish (`publishAsync`)
-- Queue lookup (`setQueueByName`)
+- Queue lookup (`setLiteralByQueueNameAsync`)
+- User lookup (`setLiteralByUserNameAsync`)
+- Data action lookup (`setDataActionByNameAsync`)
 - Flow info lookup (`getFlowInfoByFlowNameAsync`)
 
 ## Flow Lifecycle
