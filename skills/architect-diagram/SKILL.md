@@ -1,6 +1,6 @@
 ---
 name: architect-diagram
-description: Draw a deployed Genesys Cloud Architect flow task as an image that looks like the Architect editor's own canvas (numbered action boxes with icons, branch pills under a bus, dashed rejoins, inline loops, "End of Flow" footers), with optional red highlights and tags on the actions being discussed, using the flow_diagram tool. Use when the user asks for a picture, image, screenshot-like diagram or PNG/SVG of a flow or task "like Architect" / "as it looks in the editor", wants a diagram that points at where a flow is broken, wants to show stakeholders where customers drop out or which path a conversation took, or wants a static base image for an animation of customers moving through a flow. For a quick text diagram that renders in GitHub markdown, use the flow-diagram skill (Mermaid) instead.
+description: Draw a deployed Genesys Cloud Architect flow task as an image that looks like the Architect editor's own canvas (numbered action boxes with icons, branch pills under a bus, dashed rejoins, inline loops, "End of Flow" footers), with optional red highlights and tags on the actions being discussed, using the flow_diagram tool. Use when the user asks for a picture, image, screenshot-like diagram or PNG/SVG of a flow or task "like Architect" / "as it looks in the editor", wants a diagram that points at where a flow is broken, wants to show stakeholders where customers drop out or which path a conversation took, or wants a static base image for an animation of customers moving through a flow. For a quick text diagram that renders in GitHub markdown, use the flow-diagram skill (Mermaid) instead. For an animated film of a flow (a Motion artifact), use architect-motion.
 ---
 
 # Architect-style flow diagrams
@@ -96,6 +96,8 @@ drawn below it.
 Highlights are this renderer's addition, not an editor feature.
 
 ## Animating customers through a flow
+
+For a film made as a Motion artifact, use the `architect-motion` skill; what follows is for an animation built elsewhere.
 
 The SVG is a static base. The result's `boxes` give every action's badge, IR action id
 and position, so a script can map execution data (`flow_execution_data`, per action id)
